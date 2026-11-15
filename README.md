@@ -2,6 +2,11 @@
 
 An enterprise-grade, production-ready quantitative workstation built with Streamlit that delivers AI-powered price forecasts, automated financial news synthesis, and executive reporting across multiple asset classes (Stocks, Cryptocurrencies, Forex, Precious Metals, and Crude Oil).
 
+### About
+
+Enterprise **multi-asset price predictor** (**Stocks**, **Crypto**, **Forex**, **Commodities**) built with **Streamlit**, **Prophet**, and **Groq Llama 3.3**. Features **Yahoo Finance lookup**, **dynamic global currency mapping**, **trend logs**, and **AI financial news digests**.
+
+
 ### ⭐ Show Your Support
 
 If you like the UI design, system architecture, or quantitative forecasting behind **WORLD-X**, please consider giving this repository a **Star ⭐** on GitHub! It helps showcase this work and motivates future builds.
