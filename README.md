@@ -2,7 +2,11 @@
 
 An enterprise-grade, production-ready quantitative workstation built with Streamlit that delivers AI-powered price forecasts, automated financial news synthesis, and executive reporting across multiple asset classes (Stocks, Cryptocurrencies, Forex, Precious Metals, and Crude Oil).
 
-<img src="desktop.png" width="100%">
+### ⭐ Show Your Support
+
+If you like the UI design, system architecture, or quantitative forecasting behind **WORLD-X**, please consider giving this repository a **Star ⭐** on GitHub! It helps showcase this work and motivates future builds.
+
+<img src="assets/desktop.png" width="100%">
 
 ## 🏛️ System Architecture
 
