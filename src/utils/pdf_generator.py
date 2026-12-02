@@ -1,3 +1,46 @@
+import tempfile
+import urllib.request
+
+_GLOBAL_LOGO_URL = "https://githubusercontent.com"
+_GLOBAL_QR_URL = "https://githubusercontent.com"
+
+
+def _fetch_remote_asset(url: str, cache_name: str) -> Path | None:
+    cache_path = Path(tempfile.gettempdir()) / cache_name
+    if cache_path.exists() and cache_path.stat().st_size > 0:
+        return cache_path
+    try:
+        urllib.request.urlretrieve(url, cache_path)
+        if cache_path.exists() and cache_path.stat().st_size > 0:
+            return cache_path
+    except Exception:
+        pass
+    return None
+
+
+def _find_logo_path() -> Path | None:
+    for candidate in [
+        ROOT_DIR / "assets" / "logo.png",
+        ROOT_DIR / "assets" / "logo.jpg",
+        ROOT_DIR / "logo.png",
+        ROOT_DIR / "logo.jpg",
+    ]:
+        if candidate.exists():
+            return candidate
+    return _fetch_remote_asset(_GLOBAL_LOGO_URL, "srinivasta_brand_logo.png")
+
+
+def _find_qr_path() -> Path | None:
+    for candidate in [
+        ROOT_DIR / "assets" / "qr.png",
+        ROOT_DIR / "assets" / "qr.jpg",
+        ROOT_DIR / "qr.png",
+        ROOT_DIR / "qr.jpg",
+    ]:
+        if candidate.exists():
+            return candidate
+    return _fetch_remote_asset(_GLOBAL_QR_URL, "srinivasta_brand_qr.png")
+
 import io
 import re
 import base64
