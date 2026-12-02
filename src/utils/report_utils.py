@@ -7,32 +7,142 @@ from email.mime.text import MIMEText
 from email.mime.base import MIMEBase
 from email.encoders import encode_base64
 
-def generate_dashboard_pdf(ticker, company, current_p, predicted_p, bound_low, bound_high, sentiment_lbl, sentiment_scr, summary_text, headlines, scores_map=None, chart_base64=None, output_path="world_x_market_snapshot.pdf"):
+
+def generate_dashboard_pdf(
+    ticker,
+    company,
+    current_p,
+    predicted_p,
+    bound_low,
+    bound_high,
+    sentiment_lbl,
+    sentiment_scr,
+    summary_text,
+    headlines,
+    scores_map=None,
+    chart_base64=None,
+    tech_data=None,
+    fund_data=None,
+    output_path="world_x_market_snapshot.pdf"
+):
     """
-    Exclusively compiles live price points, memory chart graphics, and cross-references
-    news scraper feeds with AI sentiment scoring data arrays to render a light print-ready PDF.
+    Compiles live price points, technical indicators, fundamental ratios, quarterly results,
+    forecast chart graphics, and news sentiment arrays into a print-ready A4 PDF.
     """
     ui_color = "#10b981" if sentiment_scr >= 0.25 else "#ef4444" if sentiment_scr <= -0.25 else "#f59e0b"
     scores_map = scores_map or {}
-    
+
+    # --- 1. Technical Analysis Section HTML ---
+    tech_html = ""
+    if tech_data and tech_data.get("available"):
+        t_metrics = tech_data.get("metrics", {})
+        t_sig = tech_data.get("overall_signal", "Neutral")
+        t_notes = "".join([f"<li>{s}</li>" for s in tech_data.get("signals", [])])
+        tech_html = f"""
+        <div class="section-title">📈 Technical Analysis Snapshot ({t_sig})</div>
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>RSI (14)</th>
+                    <th>MACD / Signal</th>
+                    <th>SMA 50</th>
+                    <th>SMA 200</th>
+                    <th>Annualized Volatility</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>{t_metrics.get('RSI (14)', 'N/A')}</strong></td>
+                    <td>{t_metrics.get('MACD', 'N/A')} / {t_metrics.get('MACD Signal', 'N/A')}</td>
+                    <td>{t_metrics.get('SMA 50', 'N/A')}</td>
+                    <td>{t_metrics.get('SMA 200', 'N/A')}</td>
+                    <td>{t_metrics.get('Annualized Volatility', 'N/A')}</td>
+                </tr>
+            </tbody>
+        </table>
+        <ul style="margin: 8px 0 18px 18px; color: #334155; font-size: 9.5pt; line-height: 1.5;">{t_notes}</ul>
+        """
+
+    # --- 2. Fundamentals & Quarterly Results Section HTML ---
+    fund_html = ""
+    if fund_data:
+        if not fund_data.get("is_equity"):
+            fund_html = f"""
+            <div class="section-title">🏛 Fundamentals & Financial Results</div>
+            <div class="summary-box">{fund_data.get('reason', 'Applicable to Equities only.')}</div>
+            """
+        elif fund_data.get("metrics"):
+            fm = fund_data["metrics"]
+            f_rating = fund_data.get("rule_rating", "N/A")
+            fund_html = f"""
+            <div class="section-title">🏛 Fundamental Valuation Profile ({f_rating})</div>
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Market Cap</th>
+                        <th>Trailing P/E</th>
+                        <th>Forward P/E</th>
+                        <th>Price-to-Book</th>
+                        <th>ROE (%)</th>
+                        <th>Profit Margin</th>
+                        <th>Debt-to-Equity</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>{fm.get('Market Cap', 'N/A')}</strong></td>
+                        <td>{fm.get('Trailing P/E', 'N/A')}</td>
+                        <td>{fm.get('Forward P/E', 'N/A')}</td>
+                        <td>{fm.get('Price-to-Book (P/B)', 'N/A')}</td>
+                        <td>{fm.get('ROE (%)', 'N/A')}</td>
+                        <td>{fm.get('Profit Margin (%)', 'N/A')}</td>
+                        <td>{fm.get('Debt-to-Equity', 'N/A')}</td>
+                    </tr>
+                </tbody>
+            </table>
+            """
+            q_df = fund_data.get("quarterly_results")
+            if q_df is not None and not q_df.empty:
+                q_rows = ""
+                for _, r in q_df.iterrows():
+                    q_rows += f"""
+                    <tr>
+                        <td>{r.get('Quarter', 'N/A')}</td>
+                        <td><strong>{r.get('Total Revenue', 'N/A')}</strong></td>
+                        <td>{r.get('Revenue QoQ', 'N/A')}</td>
+                        <td>{r.get('Operating Income', 'N/A')}</td>
+                        <td>{r.get('Net Income', 'N/A')}</td>
+                    </tr>
+                    """
+                fund_html += f"""
+                <div class="section-title">📑 Quarterly Financial Results</div>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Quarter</th>
+                            <th>Total Revenue</th>
+                            <th>Revenue QoQ</th>
+                            <th>Operating Income</th>
+                            <th>Net Income</th>
+                        </tr>
+                    </thead>
+                    <tbody>{q_rows}</tbody>
+                </table>
+                """
+    # --- 3. News Rows HTML ---
     news_rows_html = ""
     if headlines:
         for h in headlines:
             h_title = h.get("title", "") if isinstance(h, dict) else str(h)
             h_date = h.get("date", "Recent") if isinstance(h, dict) else "Recent"
-            
             h_clean = h_title.lower().strip()
-            individual_score = scores_map.get(h_clean, 0.0)
-            
-            if h_clean not in scores_map:
-                for key, val in scores_map.items():
-                    if key in h_clean or h_clean in key:
-                        individual_score = val
-                        break
-            
+            individual_score = scores_map.get(
+                h_clean,
+                next((val for key, val in scores_map.items() if key in h_clean or h_clean in key), 0.0)
+            )
             badge = "🟢" if individual_score >= 0.20 else "🔴" if individual_score <= -0.20 else "🟡"
             badge_color = "#10b981" if individual_score >= 0.20 else "#ef4444" if individual_score <= -0.20 else "#f59e0b"
-            
+
             news_rows_html += f"""
             <tr style="break-inside: avoid;">
                 <td style="padding: 10px; border-bottom: 1px solid #e2e8f0; font-size: 8.5pt; color: #64748b; white-space: nowrap; width: 20%;">{h_date}</td>
@@ -72,9 +182,12 @@ def generate_dashboard_pdf(ticker, company, current_p, predicted_p, bound_low, b
             .market-card {{ display: table-cell; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 15px; width: 33%; text-align: center; }}
             .card-name {{ font-size: 9pt; color: #64748b; text-transform: uppercase; font-weight: 600; margin-bottom: 4px; }}
             .card-price {{ font-size: 14pt; font-weight: 700; color: #0f172a; margin-bottom: 4px; }}
-            .section-title {{ font-size: 14pt; font-weight: 700; color: #0f172a; border-left: 4px solid #3b82f6; padding-left: 8px; margin: 25px 0 12px 0; break-after: avoid; }}
-            .sentiment-box {{ background-color: #f8fafc; padding: 18px; border-radius: 8px; border-left: 6px solid {ui_color}; border: 1px solid #e2e8f0; margin-bottom: 20px; break-inside: avoid; }}
-            .summary-box {{ background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 15px; border-radius: 8px; line-height: 1.5; color: #334155; margin-bottom: 20px; }}
+            .section-title {{ font-size: 13pt; font-weight: 700; color: #0f172a; border-left: 4px solid #3b82f6; padding-left: 8px; margin: 22px 0 10px 0; break-after: avoid; }}
+            .sentiment-box {{ background-color: #f8fafc; padding: 16px; border-radius: 8px; border-left: 6px solid {ui_color}; border: 1px solid #e2e8f0; margin-bottom: 18px; break-inside: avoid; }}
+            .summary-box {{ background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 14px; border-radius: 8px; line-height: 1.5; color: #334155; margin-bottom: 18px; }}
+            .data-table {{ width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 8.8pt; break-inside: avoid; }}
+            .data-table th {{ background-color: #f1f5f9; color: #475569; text-align: left; padding: 8px; border-bottom: 2px solid #cbd5e1; }}
+            .data-table td {{ padding: 8px; border-bottom: 1px solid #e2e8f0; color: #0f172a; }}
             .news-table {{ width: 100%; border-collapse: collapse; margin-top: 10px; }}
             .news-table th {{ background-color: #f8fafc; color: #64748b; text-align: left; padding: 10px; font-size: 8.5pt; border-bottom: 2px solid #e2e8f0; }}
         </style>
@@ -96,21 +209,23 @@ def generate_dashboard_pdf(ticker, company, current_p, predicted_p, bound_low, b
                 <div class="market-card"><div class="card-name">Confidence Range Bounds</div><div class="card-price" style="font-size: 10pt; padding-top: 4px; color: #0f172a;">{bound_low} — {bound_high}</div></div>
             </div>
         </div>
-        <div class="section-title">📰 AI Sentiment Matrix Analytics</div>
+        <div class="section-title">📰 Sentiment & Intelligence Engine</div>
         <div class="sentiment-box">
             <div class="card-name">Sentiment Distribution Label</div>
-            <div style="font-size: 18pt; font-weight: 700; color: #0f172a; margin: 4px 0;">{sentiment_lbl}</div>
-            <div style="font-size: 11pt; color: {ui_color}; font-weight: 600;">Composite Score: {sentiment_scr:+.2f}</div>
+            <div style="font-size: 16pt; font-weight: 700; color: #0f172a; margin: 4px 0;">{sentiment_lbl}</div>
+            <div style="font-size: 10.5pt; color: {ui_color}; font-weight: 600;">Composite Score: {sentiment_scr:+.2f}</div>
         </div>
-        <div class="section-title">📝 Executive Summary Insights</div>
+        <div class="section-title">📝 360° Executive Summary Insights</div>
         <div class="summary-box">{summary_text}</div>
         {chart_html}
+        {tech_html}
+        {fund_html}
         <div class="section-title">🌍 Live Google RSS News Ingest Feed & Sentiment Breakdown</div>
         <table class="news-table">
             <thead>
                 <tr>
                     <th>Date</th>
-                    <th>AI Rating</th>
+                    <th>Rating</th>
                     <th>Scraped Market Article Title</th>
                 </tr>
             </thead>
@@ -125,30 +240,24 @@ def generate_dashboard_pdf(ticker, company, current_p, predicted_p, bound_low, b
 
 def send_bulk_report_emails(email_sender, app_password, recipient_input, subject, body, attachment_path=None):
     """
-    Exclusively handles parsing distinct list endpoints and executing secure delivery loops
-    with attached multi-part documentation assets matching your functional pattern requirements.
+    Handles parsing recipient lists and executing SMTP delivery with attached PDF reports.
     """
     recipient_list = [email.strip() for email in recipient_input.split(",") if email.strip()]
     if not recipient_list:
         raise ValueError("Please provide at least one valid recipient address destination.")
-    
-    # FIXED: Replaced invalid '://gmail.com' string with functional address
-    server = smtplib.SMTP('smtp.gmail.com', 587)
+
+    server = smtplib.SMTP('://gmail.com', 587)
     server.starttls()
     server.login(email_sender, app_password)
-    
+
     try:
         for receiver in recipient_list:
-            # FIXED: Repaired cut-off block and constructed clean multipart payload
             msg = MIMEMultipart()
             msg['From'] = email_sender
             msg['To'] = receiver
             msg['Subject'] = subject
-            
-            # Attach the email message body text
             msg.attach(MIMEText(body, 'plain'))
-            
-            # Safely encode and attach the generated PDF report if present
+
             if attachment_path and os.path.exists(attachment_path):
                 with open(attachment_path, "rb") as attachment:
                     part = MIMEBase("application", "octet-stream")
@@ -159,12 +268,13 @@ def send_bulk_report_emails(email_sender, app_password, recipient_input, subject
                         f"attachment; filename={os.path.basename(attachment_path)}",
                     )
                     msg.attach(part)
-            
+
             server.sendmail(email_sender, receiver, msg.as_string())
-            
-            # Anti-spam delay pacing
+
             if len(recipient_list) > 1:
                 time.sleep(1)
-                
+
     finally:
         server.quit()
+
+    return len(recipient_list)
