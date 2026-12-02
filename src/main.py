@@ -12,13 +12,14 @@ import streamlit as st
 import yfinance as yf
 import plotly.graph_objects as go
 
-from utils.yahoo_search import yahoo_autocomplete_search, extract_ticker
-from utils.exchange_detection import detect_exchange
-from utils.market_trends import get_recent_trend, analyze_technical_indicators
-from utils.fundamentals import get_fundamentals_and_results
-from utils.news_scraper import get_news_headlines
-from services.forecasting_engine import make_forecast
-from services.llm_orchestrator import generate_360_intelligence, is_groq_configured
+from src.utils.yahoo_search import yahoo_autocomplete_search, extract_ticker
+from src.utils.exchange_detection import detect_exchange
+from src.utils.market_trends import get_recent_trend, analyze_technical_indicators
+from src.utils.fundamentals import get_fundamentals_and_results
+from src.utils.news_scraper import get_news_headlines
+from src.services.forecasting_engine import make_forecast
+from src.services.llm_orchestrator import generate_360_intelligence, is_groq_configured
+from src.utils.report_utils import generate_dashboard_pdf, send_bulk_report_emails
 
 # Import modular background reporting utilities
 from utils.report_utils import generate_dashboard_pdf, send_bulk_report_emails
