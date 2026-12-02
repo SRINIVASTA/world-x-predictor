@@ -7,7 +7,7 @@ from email.mime.application import MIMEApplication
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
-# Cache resolved IPv4 at module import time (BEFORE WeasyPrint alters container DNS)
+# Cache resolved IPv4 at module import time
 _CACHED_SMTP_IP = None
 try:
     _CACHED_SMTP_IP = socket.gethostbyname("://gmail.com")
@@ -31,7 +31,7 @@ def _resolve_smtp_ipv4(hostname: str = "://gmail.com") -> str:
 
     doh_endpoints = [
         ("https://1.1.1", {"Accept": "application/dns-json"}),
-        ("https://8.8.8", {"Accept": "application/dns-json"}),
+        ("https://dns.google", {"Accept": "application/dns-json"}),
     ]
     for url, headers in doh_endpoints:
         try:
@@ -50,6 +50,8 @@ def _resolve_smtp_ipv4(hostname: str = "://gmail.com") -> str:
             continue
 
     raise ConnectionError(f"Unable to resolve IPv4 address for {hostname}")
+
+
 def send_bulk_report_emails(
     email_sender,
     app_password,
