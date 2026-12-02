@@ -4,7 +4,7 @@ import sys
 # Force Python execution framework to see paths relative to runtime root
 current_dir = os.path.dirname(os.path.abspath(__file__))
 parent_dir = os.path.abspath(os.path.join(current_dir, ".."))
-for path in [current_dir, parent_dir]:
+for path in [parent_dir, current_dir]:
     if path not in sys.path:
         sys.path.insert(0, path)
 
@@ -21,10 +21,26 @@ from src.services.forecasting_engine import make_forecast
 from src.services.llm_orchestrator import generate_360_intelligence, is_groq_configured
 from src.utils.report_utils import generate_dashboard_pdf, send_bulk_report_emails
 
-# Import modular background reporting utilities
-from utils.report_utils import generate_dashboard_pdf, send_bulk_report_emails
-
 st.set_page_config(page_title="📈 Stock Predictor", layout="wide")
+
+
+def _match_headline_score(title: str, scores_map: dict) -> float:
+    """Matches headline text against LLM breakdown keys using exact, substring, and word-overlap checks."""
+    clean = title.lower().strip()
+    if clean in scores_map:
+        return scores_map[clean]
+    clean_words = set(clean.split())
+    best_score, best_overlap = 0.0, 0.0
+    for key, val in scores_map.items():
+        if key in clean or clean in key:
+            return val
+        key_words = set(key.split())
+        if clean_words and key_words:
+            overlap = len(clean_words & key_words) / max(len(clean_words), len(key_words))
+            if overlap > 0.45 and overlap > best_overlap:
+                best_overlap, best_score = overlap, val
+    return best_score
+
 
 st.markdown(
     """
@@ -60,7 +76,6 @@ else:
     except Exception:
         st.sidebar.warning("❌ Invalid input or network error.")
 
-# Timeframe dropdown reflecting all settings entries
 timeframe = st.sidebar.selectbox(
     "Forecast Timeframe",
     ['1 day', '1 week', '1 month', '3 months', '6 months', '1 year', '2 year']
@@ -86,14 +101,13 @@ else:
 show_news = st.sidebar.checkbox("Show News Feed Layout", value=True)
 predict_button = st.sidebar.button("🔮 Predict Price")
 
-# --- INTEGRATED SIDEBAR DISPATCH FORM (ALWAYS VISIBLE) ---
+# --- INTEGRATED SIDEBAR DISPATCH FORM ---
 st.sidebar.markdown("---")
 st.sidebar.subheader("✉️ Automated PDF Dispatch")
 email_receiver_input = st.sidebar.text_input('Recipient Email(s) (separate with commas)')
 mail_subject = st.sidebar.text_input('Mail Subject', value="WORLD-X Market Analytics Report")
 mail_body = st.sidebar.text_area('Mail Body', value="Please review the attached market technical projections and sentiment analysis documentation.")
 
-# Initialize dynamic reporting memory cache
 if "last_report_data" not in st.session_state:
     st.session_state.last_report_data = None
 if predict_button and valid_ticker:
@@ -132,15 +146,22 @@ if predict_button and valid_ticker:
         delta = current_price - previous_price
         pct = (delta / previous_price) * 100 if previous_price != 0 else 0
 
-        scores_map = {item.get("headline", "").lower().strip(): item.get("score", 0.0) 
-                      for item in market_payload.get("breakdown", [])}
+        raw_scores_map = {
+            item.get("headline", "").lower().strip(): item.get("score", 0.0)
+            for item in market_payload.get("breakdown", [])
+        }
+        resolved_scores_map = {}
+        for h in headlines:
+            h_title = h.get("title", "") if isinstance(h, dict) else str(h)
+            resolved_scores_map[h_title.lower().strip()] = _match_headline_score(h_title, raw_scores_map)
 
         st.session_state.last_report_data = {
             "ticker": selected_ticker, "company": company, "current_p": f"{currency}{current_price:,.2f}",
             "predicted_p": f"{currency}{predicted:,.2f}", "bound_low": f"{currency}{lower:,.2f}",
             "bound_high": f"{currency}{upper:,.2f}", "sentiment_lbl": label,
             "sentiment_scr": sentiment_score, "summary_text": summary_text,
-            "headlines": headlines, "scores_map": scores_map, "df": df, "forecast": forecast
+            "headlines": headlines, "scores_map": resolved_scores_map, "df": df, "forecast": forecast,
+            "tech_data": tech_data, "fund_data": fund_data
         }
 
         st.subheader(f"{selected_ticker} ({company})")
@@ -210,9 +231,11 @@ if predict_button and valid_ticker:
             elif (f_metrics := fund_data.get("metrics")):
                 st.subheader(f"Fundamental Rating: {fund_data.get('rule_rating', 'N/A')}")
                 fc1, fc2, fc3 = st.columns(3)
-                for col, keys in [(fc1, ["Market Cap", "Trailing P/E", "Forward P/E"]), 
-                                  (fc2, ["Price-to-Book (P/B)", "ROE (%)", "Profit Margin (%)"]), 
-                                  (fc3, ["Debt-to-Equity", "Trailing EPS", "Dividend Yield"])]:
+                for col, keys in [
+                    (fc1, ["Market Cap", "Trailing P/E", "Forward P/E"]),
+                    (fc2, ["Price-to-Book (P/B)", "ROE (%)", "Profit Margin (%)"]),
+                    (fc3, ["Debt-to-Equity", "Trailing EPS", "Dividend Yield"])
+                ]:
                     for k in keys:
                         col.metric(k, f_metrics.get(k, "N/A"))
                 if (notes := fund_data.get("rule_notes")):
@@ -252,8 +275,7 @@ if predict_button and valid_ticker:
                     for h in headlines:
                         h_title = h.get("title", "") if isinstance(h, dict) else str(h)
                         h_date = f" *({h.get('date', 'N/A')})*" if isinstance(h, dict) else ""
-                        h_clean = h_title.lower().strip()
-                        ind_score = scores_map.get(h_clean, next((val for key, val in scores_map.items() if key in h_clean or h_clean in key), 0.0))
+                        ind_score = resolved_scores_map.get(h_title.lower().strip(), 0.0)
                         badge = "🟢" if ind_score >= 0.20 else "🔴" if ind_score <= -0.20 else "🟡"
                         st.markdown(f"{badge} **[{ind_score:+.2f}]**{h_date} {h_title}")
             elif show_news and not headlines:
@@ -268,7 +290,8 @@ if st.session_state.last_report_data:
     def _build_pdf_file(target_path: str):
         import matplotlib.pyplot as plt
         import matplotlib.dates as mdates
-        import io, base64
+        import io
+        import base64
 
         df_cached, forecast_cached = data["df"], data["forecast"]
         plt.rcdefaults()
@@ -298,7 +321,9 @@ if st.session_state.last_report_data:
             predicted_p=data["predicted_p"], bound_low=data["bound_low"], bound_high=data["bound_high"],
             sentiment_lbl=data["sentiment_lbl"], sentiment_scr=data["sentiment_scr"],
             summary_text=data["summary_text"], headlines=data["headlines"],
-            scores_map=data.get("scores_map", {}), chart_base64=chart_base64_str, output_path=target_path
+            scores_map=data.get("scores_map", {}), chart_base64=chart_base64_str,
+            tech_data=data.get("tech_data"), fund_data=data.get("fund_data"),
+            output_path=target_path
         )
 
     try:
