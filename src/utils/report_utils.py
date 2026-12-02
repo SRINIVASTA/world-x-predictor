@@ -1,11 +1,13 @@
 import os
 import re
+import socket
+import ssl
+import smtplib
+import requests
 from weasyprint import HTML
-
-try:
-    from src.utils.email_sender import EnterpriseEmailService
-except ImportError:
-    from utils.email_sender import EnterpriseEmailService
+from email.mime.application import MIMEApplication
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 
 
 def _format_summary_html(text: str) -> str:
@@ -249,16 +251,69 @@ def generate_dashboard_pdf(
     return output_path
 
 
+def _resolve_smtp_ipv4(hostname: str = "://gmail.com") -> str:
+    try:
+        return socket.gethostbyname(hostname)
+    except Exception:
+        pass
+
+    resp = requests.get(
+        "https://dns.google",
+        params={"name": hostname, "type": "A"},
+        timeout=10,
+    )
+    resp.raise_for_status()
+    for ans in resp.json().get("Answer", []):
+        if ans.get("type") == 1 and ans.get("data"):
+            return ans["data"]
+
+    raise ConnectionError(f"Unable to resolve IPv4 address for {hostname}")
+
+
 def send_bulk_report_emails(email_sender, app_password, recipient_input, subject, body, attachment_path=None):
     """
-    Delegates email delivery to EnterpriseEmailService (DNS-over-HTTPS + SMTP_SSL port 465,
-    with sender address shown in both From and To).
+    Self-contained email sender using DNS-over-HTTPS + SMTP_SSL (port 465),
+    displaying email_sender in both 'From' and 'To' while delivering to all recipients.
     """
-    return EnterpriseEmailService.send_report(
-        recipient_string=recipient_input,
-        attachment_path=attachment_path,
-        sender_email=email_sender,
-        app_password=app_password,
-        subject=subject,
-        body=body,
-    )
+    recipient_list = [email.strip() for email in recipient_input.split(",") if email.strip()]
+    if not recipient_list:
+        raise ValueError("Please provide at least one valid recipient address destination.")
+
+    msg = MIMEMultipart()
+    msg["From"] = email_sender
+    msg["To"] = email_sender
+    msg["Subject"] = subject
+    msg.attach(MIMEText(body, "plain"))
+
+    if attachment_path and os.path.exists(attachment_path):
+        with open(attachment_path, "rb") as f:
+            part = MIMEApplication(f.read(), Name=os.path.basename(attachment_path))
+            part["Content-Disposition"] = f'attachment; filename="{os.path.basename(attachment_path)}"'
+            msg.attach(part)
+
+    smtp_host = "://gmail.com"
+    smtp_ip = _resolve_smtp_ipv4(smtp_host)
+
+    context = ssl.create_default_context()
+    raw_sock = socket.create_connection((smtp_ip, 465), timeout=20)
+    ssl_sock = context.wrap_socket(raw_sock, server_hostname=smtp_host)
+
+    server = smtplib.SMTP_SSL(timeout=20)
+    server.sock = ssl_sock
+    server.file = ssl_sock.makefile("rb")
+    code, resp = server.getreply()
+    if code != 220:
+        ssl_sock.close()
+        raise smtplib.SMTPConnectError(code, resp)
+
+    try:
+        server.ehlo()
+        server.login(email_sender, app_password)
+        server.sendmail(email_sender, recipient_list, msg.as_string())
+    finally:
+        try:
+            server.quit()
+        except Exception:
+            pass
+
+    return len(recipient_list)
