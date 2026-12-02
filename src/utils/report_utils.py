@@ -27,7 +27,8 @@ def generate_dashboard_pdf(
 ):
     """
     Compiles live price points, technical indicators, fundamental ratios, quarterly results,
-    forecast chart graphics, and news sentiment arrays into a print-ready A4 PDF.
+    forecast chart graphics, and news sentiment arrays into a print-ready A4 PDF
+    using clean CSS badges (zero missing emoji boxes).
     """
     ui_color = "#10b981" if sentiment_scr >= 0.25 else "#ef4444" if sentiment_scr <= -0.25 else "#f59e0b"
     scores_map = scores_map or {}
@@ -39,7 +40,7 @@ def generate_dashboard_pdf(
         t_sig = tech_data.get("overall_signal", "Neutral")
         t_notes = "".join([f"<li>{s}</li>" for s in tech_data.get("signals", [])])
         tech_html = f"""
-        <div class="section-title">📈 Technical Analysis Snapshot ({t_sig})</div>
+        <div class="section-title"><span class="sec-tag">TECH</span> Technical Analysis Snapshot ({t_sig})</div>
         <table class="data-table">
             <thead>
                 <tr>
@@ -68,14 +69,14 @@ def generate_dashboard_pdf(
     if fund_data:
         if not fund_data.get("is_equity"):
             fund_html = f"""
-            <div class="section-title">🏛 Fundamentals & Financial Results</div>
+            <div class="section-title"><span class="sec-tag">FUND</span> Fundamentals &amp; Financial Results</div>
             <div class="summary-box">{fund_data.get('reason', 'Applicable to Equities only.')}</div>
             """
         elif fund_data.get("metrics"):
             fm = fund_data["metrics"]
             f_rating = fund_data.get("rule_rating", "N/A")
             fund_html = f"""
-            <div class="section-title">🏛 Fundamental Valuation Profile ({f_rating})</div>
+            <div class="section-title"><span class="sec-tag">FUND</span> Fundamental Valuation Profile ({f_rating})</div>
             <table class="data-table">
                 <thead>
                     <tr>
@@ -115,7 +116,7 @@ def generate_dashboard_pdf(
                     </tr>
                     """
                 fund_html += f"""
-                <div class="section-title">📑 Quarterly Financial Results</div>
+                <div class="section-title"><span class="sec-tag">FIN</span> Quarterly Financial Results</div>
                 <table class="data-table">
                     <thead>
                         <tr>
@@ -129,7 +130,7 @@ def generate_dashboard_pdf(
                     <tbody>{q_rows}</tbody>
                 </table>
                 """
-    # --- 3. News Rows HTML ---
+    # --- 3. News Rows HTML (Replaced Unicode Emojis with Crisp CSS Dots) ---
     news_rows_html = ""
     if headlines:
         for h in headlines:
@@ -140,14 +141,13 @@ def generate_dashboard_pdf(
                 h_clean,
                 next((val for key, val in scores_map.items() if key in h_clean or h_clean in key), 0.0)
             )
-            badge = "🟢" if individual_score >= 0.20 else "🔴" if individual_score <= -0.20 else "🟡"
             badge_color = "#10b981" if individual_score >= 0.20 else "#ef4444" if individual_score <= -0.20 else "#f59e0b"
 
             news_rows_html += f"""
             <tr style="break-inside: avoid;">
                 <td style="padding: 10px; border-bottom: 1px solid #e2e8f0; font-size: 8.5pt; color: #64748b; white-space: nowrap; width: 20%;">{h_date}</td>
-                <td style="padding: 10px; border-bottom: 1px solid #e2e8f0; font-size: 9pt; width: 15%; font-weight: bold; color: {badge_color};">
-                    {badge} [{individual_score:+.2f}]
+                <td style="padding: 10px; border-bottom: 1px solid #e2e8f0; font-size: 9pt; width: 16%; font-weight: bold; color: {badge_color}; white-space: nowrap;">
+                    <span class="dot" style="background-color: {badge_color};"></span> [{individual_score:+.2f}]
                 </td>
                 <td style="padding: 10px; border-bottom: 1px solid #e2e8f0;">
                     <div style="font-weight: 600; color: #1e293b; line-height: 1.4;">{h_title}</div>
@@ -160,7 +160,7 @@ def generate_dashboard_pdf(
     chart_html = ""
     if chart_base64:
         chart_html = f"""
-        <div class="section-title">📊 Technical Projection Matrix Graph</div>
+        <div class="section-title"><span class="sec-tag">CHART</span> Technical Projection Matrix Graph</div>
         <div style="text-align: center; margin-bottom: 20px; background-color: #f8fafc; padding: 10px; border-radius: 8px; border: 1px solid #e2e8f0; break-inside: avoid;">
             <img src="data:image/png;base64,{chart_base64}" style="width: 100%; max-height: 280px; border-radius: 4px;" />
         </div>
@@ -183,6 +183,8 @@ def generate_dashboard_pdf(
             .card-name {{ font-size: 9pt; color: #64748b; text-transform: uppercase; font-weight: 600; margin-bottom: 4px; }}
             .card-price {{ font-size: 14pt; font-weight: 700; color: #0f172a; margin-bottom: 4px; }}
             .section-title {{ font-size: 13pt; font-weight: 700; color: #0f172a; border-left: 4px solid #3b82f6; padding-left: 8px; margin: 22px 0 10px 0; break-after: avoid; }}
+            .sec-tag {{ display: inline-block; background-color: #dbeafe; color: #1d4ed8; font-size: 7.5pt; font-weight: 800; padding: 2px 6px; border-radius: 4px; vertical-align: middle; margin-right: 6px; letter-spacing: 0.4px; }}
+            .dot {{ display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }}
             .sentiment-box {{ background-color: #f8fafc; padding: 16px; border-radius: 8px; border-left: 6px solid {ui_color}; border: 1px solid #e2e8f0; margin-bottom: 18px; break-inside: avoid; }}
             .summary-box {{ background-color: #f8fafc; border: 1px solid #e2e8f0; padding: 14px; border-radius: 8px; line-height: 1.5; color: #334155; margin-bottom: 18px; }}
             .data-table {{ width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 8.8pt; break-inside: avoid; }}
@@ -195,13 +197,13 @@ def generate_dashboard_pdf(
     <body>
         <header>
             <h1 class="header-title">WORLD-X: Asset Performance Analytics</h1>
-            <p class="header-subtitle">Stocks | Crypto | Forex ₹ | Metals | Crude Oil — One Platform for Global Markets</p>
-            <p class="header-subtitle">Automated Quantitative Intelligence & Valuation Briefing</p>
+            <p class="header-subtitle">Stocks | Crypto | Forex (INR) | Metals | Crude Oil — One Platform for Global Markets</p>
+            <p class="header-subtitle">Automated Quantitative Intelligence &amp; Valuation Briefing</p>
             <p class="market-disclaimer" style="font-style: italic; font-size: 0.85rem; color: #cc0000; margin-top: 5px;">
                 <strong>Risk Warning:</strong> Financial market investments are subject to market risks. Past performance is not indicative of future results. Trade responsibly.
             </p>
         </header>
-        <div class="section-title">📊 Active Market Target: {ticker} ({company})</div>
+        <div class="section-title"><span class="sec-tag">ASSET</span> Active Market Target: {ticker} ({company})</div>
         <div class="market-grid">
             <div class="market-row">
                 <div class="market-card"><div class="card-name">Last Close Price</div><div class="card-price">{current_p}</div></div>
@@ -209,18 +211,18 @@ def generate_dashboard_pdf(
                 <div class="market-card"><div class="card-name">Confidence Range Bounds</div><div class="card-price" style="font-size: 10pt; padding-top: 4px; color: #0f172a;">{bound_low} — {bound_high}</div></div>
             </div>
         </div>
-        <div class="section-title">📰 Sentiment & Intelligence Engine</div>
+        <div class="section-title"><span class="sec-tag">AI</span> Sentiment &amp; Intelligence Engine</div>
         <div class="sentiment-box">
             <div class="card-name">Sentiment Distribution Label</div>
             <div style="font-size: 16pt; font-weight: 700; color: #0f172a; margin: 4px 0;">{sentiment_lbl}</div>
             <div style="font-size: 10.5pt; color: {ui_color}; font-weight: 600;">Composite Score: {sentiment_scr:+.2f}</div>
         </div>
-        <div class="section-title">📝 360° Executive Summary Insights</div>
+        <div class="section-title"><span class="sec-tag">BRIEF</span> 360° Executive Summary Insights</div>
         <div class="summary-box">{summary_text}</div>
         {chart_html}
         {tech_html}
         {fund_html}
-        <div class="section-title">🌍 Live Google RSS News Ingest Feed & Sentiment Breakdown</div>
+        <div class="section-title"><span class="sec-tag">NEWS</span> Live Google RSS News Ingest Feed &amp; Sentiment Breakdown</div>
         <table class="news-table">
             <thead>
                 <tr>
