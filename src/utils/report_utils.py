@@ -1,14 +1,11 @@
-import ctypes
 import os
 import re
-import smtplib
-import ssl
-import time
 from weasyprint import HTML
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
-from email.mime.base import MIMEBase
-from email.encoders import encode_base64
+
+try:
+    from src.utils.email_sender import EnterpriseEmailService
+except ImportError:
+    from utils.email_sender import EnterpriseEmailService
 
 
 def _format_summary_html(text: str) -> str:
@@ -254,44 +251,14 @@ def generate_dashboard_pdf(
 
 def send_bulk_report_emails(email_sender, app_password, recipient_input, subject, body, attachment_path=None):
     """
-    Delivers the PDF report to all target recipients via BCC while displaying email_sender
-    in both the 'From' and 'To' headers. Uses SMTP_SSL (port 465) with DNS resolver reset.
+    Delegates email delivery to EnterpriseEmailService (DNS-over-HTTPS + SMTP_SSL port 465,
+    with sender address shown in both From and To).
     """
-    recipient_list = [email.strip() for email in recipient_input.split(",") if email.strip()]
-    if not recipient_list:
-        raise ValueError("Please provide at least one valid recipient address destination.")
-
-    try:
-        ctypes.CDLL("libc.so.6").res_init()
-    except Exception:
-        pass
-
-    smtp_host = "://gmail.com"
-    context = ssl.create_default_context()
-    server = smtplib.SMTP_SSL(smtp_host, 465, context=context, timeout=20)
-    server.login(email_sender, app_password)
-
-    try:
-        msg = MIMEMultipart()
-        msg['From'] = email_sender
-        msg['To'] = email_sender
-        msg['Subject'] = subject
-        msg.attach(MIMEText(body, 'plain'))
-
-        if attachment_path and os.path.exists(attachment_path):
-            with open(attachment_path, "rb") as attachment:
-                part = MIMEBase("application", "octet-stream")
-                part.set_payload(attachment.read())
-                encode_base64(part)
-                part.add_header(
-                    "Content-Disposition",
-                    f"attachment; filename={os.path.basename(attachment_path)}",
-                )
-                msg.attach(part)
-
-        server.sendmail(email_sender, recipient_list, msg.as_string())
-
-    finally:
-        server.quit()
-
-    return len(recipient_list)
+    return EnterpriseEmailService.send_report(
+        recipient_string=recipient_input,
+        attachment_path=attachment_path,
+        sender_email=email_sender,
+        app_password=app_password,
+        subject=subject,
+        body=body,
+    )
