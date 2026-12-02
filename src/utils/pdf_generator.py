@@ -278,7 +278,7 @@ def _draw_first_page(canvas, doc):
 
     canvas.setStrokeColor(brand_navy)
     canvas.setLineWidth(1.2)
-    canvas.line(margin, top_y - 52, page_w - margin, top_y - 52)
+    canvas.line(margin, top_y - 56, page_w - margin, top_y - 56)
 
     _draw_footer(canvas, doc, cfg)
     canvas.restoreState()
