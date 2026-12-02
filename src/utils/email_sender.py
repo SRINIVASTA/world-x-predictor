@@ -1,55 +1,66 @@
 import os
-import socket
-import ssl
 import smtplib
-import requests
 from email.mime.application import MIMEApplication
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
-# Cache resolved IPv4 at module import time
-_CACHED_SMTP_IP = None
-try:
-    _CACHED_SMTP_IP = socket.gethostbyname("://gmail.com")
-except Exception:
-    _CACHED_SMTP_IP = None
 
+class EnterpriseEmailService:
+    """SMTP Pipeline supporting multi-part payloads for secure document distribution."""
 
-def _resolve_smtp_ipv4(hostname: str = "://gmail.com") -> str:
-    """Resolves SMTP IPv4 address via standard DNS with a DNS-over-HTTPS fallback."""
-    global _CACHED_SMTP_IP
-    if _CACHED_SMTP_IP:
-        return _CACHED_SMTP_IP
+    @staticmethod
+    def send_report(
+        recipient_string: str,
+        attachment_path: str = None,
+        sender_email: str = "",
+        app_password: str = "",
+        subject: str = None,
+        body: str = None,
+        pdf_bytes: bytes = None,
+        attachment_filename: str = "WORLDX_Market_Report.pdf",
+    ) -> int:
+        if not pdf_bytes and (not attachment_path or not os.path.exists(attachment_path)):
+            raise FileNotFoundError(f"Attachment target missing: {attachment_path}")
 
-    try:
-        ip = socket.gethostbyname(hostname)
-        if ip:
-            _CACHED_SMTP_IP = ip
-            return ip
-    except Exception:
-        pass
+        recipient_list = [email.strip() for email in recipient_string.split(",") if email.strip()]
+        if not recipient_list:
+            raise ValueError("No valid recipient email addresses found.")
 
-    doh_endpoints = [
-        ("https://1.1.1", {"Accept": "application/dns-json"}),
-        ("https://dns.google", {"Accept": "application/dns-json"}),
-    ]
-    for url, headers in doh_endpoints:
+        email_subject = subject or "Automated Executive Briefing: WORLD-X Market Matrix"
+        email_body = body or "Team,\n\nPlease find attached the automated WORLD-X market intelligence report."
+
+        msg = MIMEMultipart()
+        msg["From"] = sender_email
+        msg["To"] = sender_email
+        msg["Subject"] = email_subject
+
+        msg.attach(MIMEText(email_body, "plain"))
+
+        if pdf_bytes:
+            part = MIMEApplication(pdf_bytes, Name=attachment_filename)
+            part["Content-Disposition"] = f'attachment; filename="{attachment_filename}"'
+            msg.attach(part)
+        elif attachment_path and os.path.exists(attachment_path):
+            filename = os.path.basename(attachment_path)
+            with open(attachment_path, "rb") as f:
+                part = MIMEApplication(f.read(), Name=filename)
+                part["Content-Disposition"] = f'attachment; filename="{filename}"'
+                msg.attach(part)
+
+        server = smtplib.SMTP("smtp.gmail.com", 587, timeout=20)
         try:
-            resp = requests.get(
-                url,
-                params={"name": hostname, "type": "A"},
-                headers=headers,
-                timeout=8,
-            )
-            if resp.status_code == 200 and resp.text.strip():
-                for ans in resp.json().get("Answer", []):
-                    if ans.get("type") == 1 and ans.get("data"):
-                        _CACHED_SMTP_IP = ans["data"]
-                        return _CACHED_SMTP_IP
-        except Exception:
-            continue
+            server.ehlo()
+            server.starttls()
+            server.ehlo()
+            server.login(sender_email, app_password)
+            server.sendmail(sender_email, recipient_list, msg.as_string())
+        finally:
+            try:
+                server.quit()
+            except Exception:
+                pass
 
-    raise ConnectionError(f"Unable to resolve IPv4 address for {hostname}")
+        return len(recipient_list)
 
 
 def send_bulk_report_emails(
@@ -60,57 +71,16 @@ def send_bulk_report_emails(
     body,
     attachment_path=None,
     pdf_bytes=None,
-    attachment_filename="WORLDX_Market_Report.pdf"
+    attachment_filename="WORLDX_Market_Report.pdf",
 ):
-    """
-    Self-contained email sender using startup IPv4 cache / DNS-over-HTTPS + SMTP_SSL (port 465),
-    supporting both file paths and in-memory PDF bytes while delivering to all recipients.
-    """
-    recipient_list = [email.strip() for email in recipient_input.split(",") if email.strip()]
-    if not recipient_list:
-        raise ValueError("Please provide at least one valid recipient address destination.")
-
-    msg = MIMEMultipart()
-    msg["From"] = email_sender
-    msg["To"] = email_sender
-    msg["Subject"] = subject
-    msg.attach(MIMEText(body, "plain"))
-
-    # Attach from in-memory bytes if provided, otherwise fall back to file path
-    if pdf_bytes:
-        part = MIMEApplication(pdf_bytes, Name=attachment_filename)
-        part["Content-Disposition"] = f'attachment; filename="{attachment_filename}"'
-        msg.attach(part)
-    elif attachment_path and os.path.exists(attachment_path):
-        filename = os.path.basename(attachment_path)
-        with open(attachment_path, "rb") as f:
-            part = MIMEApplication(f.read(), Name=filename)
-            part["Content-Disposition"] = f'attachment; filename="{filename}"'
-            msg.attach(part)
-
-    smtp_host = "://gmail.com"
-    smtp_ip = _resolve_smtp_ipv4(smtp_host)
-
-    context = ssl.create_default_context()
-    raw_sock = socket.create_connection((smtp_ip, 465), timeout=20)
-    ssl_sock = context.wrap_socket(raw_sock, server_hostname=smtp_host)
-
-    server = smtplib.SMTP_SSL(timeout=20)
-    server.sock = ssl_sock
-    server.file = ssl_sock.makefile("rb")
-    code, resp = server.getreply()
-    if code != 220:
-        ssl_sock.close()
-        raise smtplib.SMTPConnectError(code, resp)
-
-    try:
-        server.ehlo()
-        server.login(email_sender, app_password)
-        server.sendmail(email_sender, recipient_list, msg.as_string())
-    finally:
-        try:
-            server.quit()
-        except Exception:
-            pass
-
-    return len(recipient_list)
+    """Backward-compatible wrapper routing directly into EnterpriseEmailService.send_report."""
+    return EnterpriseEmailService.send_report(
+        recipient_string=recipient_input,
+        attachment_path=attachment_path,
+        sender_email=email_sender,
+        app_password=app_password,
+        subject=subject,
+        body=body,
+        pdf_bytes=pdf_bytes,
+        attachment_filename=attachment_filename,
+    )
