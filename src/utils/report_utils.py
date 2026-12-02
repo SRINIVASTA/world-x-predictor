@@ -9,6 +9,13 @@ from email.mime.application import MIMEApplication
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
+# Cache resolved IPv4 at module import time (BEFORE WeasyPrint alters container DNS)
+_CACHED_SMTP_IP = None
+try:
+    _CACHED_SMTP_IP = socket.gethostbyname("://gmail.com")
+except Exception:
+    _CACHED_SMTP_IP = None
+
 
 def _format_summary_html(text: str) -> str:
     """Converts basic Markdown **bold** and newlines into clean HTML for WeasyPrint."""
@@ -252,27 +259,45 @@ def generate_dashboard_pdf(
 
 
 def _resolve_smtp_ipv4(hostname: str = "://gmail.com") -> str:
+    global _CACHED_SMTP_IP
+    if _CACHED_SMTP_IP:
+        return _CACHED_SMTP_IP
+
     try:
-        return socket.gethostbyname(hostname)
+        ip = socket.gethostbyname(hostname)
+        if ip:
+            _CACHED_SMTP_IP = ip
+            return ip
     except Exception:
         pass
 
-    resp = requests.get(
-        "https://dns.google",
-        params={"name": hostname, "type": "A"},
-        timeout=10,
-    )
-    resp.raise_for_status()
-    for ans in resp.json().get("Answer", []):
-        if ans.get("type") == 1 and ans.get("data"):
-            return ans["data"]
+    doh_endpoints = [
+        ("https://1.1.1", {"Host": "cloudflare-dns.com", "Accept": "application/dns-json"}),
+        ("https://8.8.8", {"Host": "dns.google", "Accept": "application/dns-json"}),
+    ]
+    for url, headers in doh_endpoints:
+        try:
+            resp = requests.get(
+                url,
+                params={"name": hostname, "type": "A"},
+                headers=headers,
+                timeout=8,
+                verify=False,
+            )
+            if resp.status_code == 200 and resp.text.strip():
+                for ans in resp.json().get("Answer", []):
+                    if ans.get("type") == 1 and ans.get("data"):
+                        _CACHED_SMTP_IP = ans["data"]
+                        return _CACHED_SMTP_IP
+        except Exception:
+            continue
 
     raise ConnectionError(f"Unable to resolve IPv4 address for {hostname}")
 
 
 def send_bulk_report_emails(email_sender, app_password, recipient_input, subject, body, attachment_path=None):
     """
-    Self-contained email sender using DNS-over-HTTPS + SMTP_SSL (port 465),
+    Self-contained email sender using startup IPv4 cache / DNS-over-HTTPS + SMTP_SSL (port 465),
     displaying email_sender in both 'From' and 'To' while delivering to all recipients.
     """
     recipient_list = [email.strip() for email in recipient_input.split(",") if email.strip()]
@@ -291,7 +316,7 @@ def send_bulk_report_emails(email_sender, app_password, recipient_input, subject
             part["Content-Disposition"] = f'attachment; filename="{os.path.basename(attachment_path)}"'
             msg.attach(part)
 
-    smtp_host = "://gmail.com"
+    smtp_host = "smtp.gmail.com"
     smtp_ip = _resolve_smtp_ipv4(smtp_host)
 
     context = ssl.create_default_context()
