@@ -1,11 +1,22 @@
+import ctypes
 import os
+import re
 import smtplib
+import ssl
 import time
 from weasyprint import HTML
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.mime.base import MIMEBase
 from email.encoders import encode_base64
+
+
+def _format_summary_html(text: str) -> str:
+    """Converts basic Markdown **bold** and newlines into clean HTML for WeasyPrint."""
+    if not text:
+        return ""
+    formatted = re.sub(r"\*\*(.*?)\*\*", r"<strong>\1</strong>", str(text))
+    return formatted.replace("\n", "<br>")
 
 
 def generate_dashboard_pdf(
@@ -32,6 +43,7 @@ def generate_dashboard_pdf(
     """
     ui_color = "#10b981" if sentiment_scr >= 0.25 else "#ef4444" if sentiment_scr <= -0.25 else "#f59e0b"
     scores_map = scores_map or {}
+    clean_summary_html = _format_summary_html(summary_text)
 
     # --- 1. Technical Analysis Section HTML ---
     tech_html = ""
@@ -130,7 +142,7 @@ def generate_dashboard_pdf(
                     <tbody>{q_rows}</tbody>
                 </table>
                 """
-    # --- 3. News Rows HTML (Replaced Unicode Emojis with Crisp CSS Dots) ---
+    # --- 3. News Rows HTML ---
     news_rows_html = ""
     if headlines:
         for h in headlines:
@@ -218,7 +230,7 @@ def generate_dashboard_pdf(
             <div style="font-size: 10.5pt; color: {ui_color}; font-weight: 600;">Composite Score: {sentiment_scr:+.2f}</div>
         </div>
         <div class="section-title"><span class="sec-tag">BRIEF</span> 360° Executive Summary Insights</div>
-        <div class="summary-box">{summary_text}</div>
+        <div class="summary-box">{clean_summary_html}</div>
         {chart_html}
         {tech_html}
         {fund_html}
@@ -242,39 +254,42 @@ def generate_dashboard_pdf(
 
 def send_bulk_report_emails(email_sender, app_password, recipient_input, subject, body, attachment_path=None):
     """
-    Handles parsing recipient lists and executing SMTP delivery with attached PDF reports.
+    Delivers the PDF report to all target recipients via BCC while displaying email_sender
+    in both the 'From' and 'To' headers. Uses SMTP_SSL (port 465) with DNS resolver reset.
     """
     recipient_list = [email.strip() for email in recipient_input.split(",") if email.strip()]
     if not recipient_list:
         raise ValueError("Please provide at least one valid recipient address destination.")
 
-    server = smtplib.SMTP('://gmail.com', 587)
-    server.starttls()
+    try:
+        ctypes.CDLL("libc.so.6").res_init()
+    except Exception:
+        pass
+
+    smtp_host = "://gmail.com"
+    context = ssl.create_default_context()
+    server = smtplib.SMTP_SSL(smtp_host, 465, context=context, timeout=20)
     server.login(email_sender, app_password)
 
     try:
-        for receiver in recipient_list:
-            msg = MIMEMultipart()
-            msg['From'] = email_sender
-            msg['To'] = receiver
-            msg['Subject'] = subject
-            msg.attach(MIMEText(body, 'plain'))
+        msg = MIMEMultipart()
+        msg['From'] = email_sender
+        msg['To'] = email_sender
+        msg['Subject'] = subject
+        msg.attach(MIMEText(body, 'plain'))
 
-            if attachment_path and os.path.exists(attachment_path):
-                with open(attachment_path, "rb") as attachment:
-                    part = MIMEBase("application", "octet-stream")
-                    part.set_payload(attachment.read())
-                    encode_base64(part)
-                    part.add_header(
-                        "Content-Disposition",
-                        f"attachment; filename={os.path.basename(attachment_path)}",
-                    )
-                    msg.attach(part)
+        if attachment_path and os.path.exists(attachment_path):
+            with open(attachment_path, "rb") as attachment:
+                part = MIMEBase("application", "octet-stream")
+                part.set_payload(attachment.read())
+                encode_base64(part)
+                part.add_header(
+                    "Content-Disposition",
+                    f"attachment; filename={os.path.basename(attachment_path)}",
+                )
+                msg.attach(part)
 
-            server.sendmail(email_sender, receiver, msg.as_string())
-
-            if len(recipient_list) > 1:
-                time.sleep(1)
+        server.sendmail(email_sender, recipient_list, msg.as_string())
 
     finally:
         server.quit()
